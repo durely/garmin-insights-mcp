@@ -2,6 +2,10 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- **Fix:** `garmin_analyze_activity` calculated TSS from elapsed time, so a ride with a long pause (a trainer ride left paused, a long coffee stop) got a far too high TSS: an hour of riding, a two hour pause and another hour of riding at intensity factor 0.8 gave 256 instead of 128. TSS now uses the moving time (the device timer of the analysed session), and the analysis reports it as `moving_s` next to `duration_s`. Intensity factor and normalized power were not affected. Activities without pauses give the same TSS as before.
+
 ## 0.5.2
 
 - **MCP Registry:** listed as `app.durely/garmin-insights-mcp`, with the npm package and the Docker image (both run locally). Published by the release workflow.

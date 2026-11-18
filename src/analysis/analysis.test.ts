@@ -240,3 +240,80 @@ describe("garmin_query safety", () => {
     ).rejects.toThrow(/SQL error/);
   });
 });
+
+describe("training stress with pauses", () => {
+  /** One hour at 200 W, a 2 hour pause, one more hour at 200 W. The device timer ran for 2 hours. */
+  function pausedRide(timers: Array<number | null>): ParsedFit {
+    const t: number[] = [];
+    const power: number[] = [];
+    for (let i = 0; i < 3600; i++) {
+      t.push(i);
+      power.push(200);
+    }
+    for (let i = 0; i < 3600; i++) {
+      t.push(3600 + 7200 + i);
+      power.push(200);
+    }
+    const session = (index: number, timer: number | null) => ({
+      index,
+      sport: "cycling",
+      elapsed_s: 14_399,
+      timer_s: timer,
+    });
+    return {
+      summary: { sessions: timers.map((timer, i) => session(i, timer)), laps: [], lengths: [] },
+      streams: { t, session: t.map(() => 0), fields: { power } },
+    } as unknown as ParsedFit;
+  }
+  const zones = {
+    floors: [120, 135, 145, 155, 170] as [number, number, number, number, number],
+    maxHr: 190,
+    source: "test",
+  };
+
+  it("bases TSS on the moving timer, not on elapsed time", () => {
+    const a = analyzeActivity(pausedRide([7200]), {
+      sessionIndex: 0,
+      family: "bike",
+      hrZones: zones,
+      ftp: 250,
+    });
+    expect(a.duration_s).toBe(14_399); // elapsed, pause included
+    expect(a.moving_s).toBe(7200);
+    expect(a.power?.intensity_factor).toBeCloseTo(0.8, 1);
+    expect(a.power?.tss).toBe(128); // 2 h at IF 0.8, not 256
+  });
+
+  it("falls back to the sample gaps (a pause counts for a few seconds) when the file has no timer", () => {
+    const a = analyzeActivity(pausedRide([null]), {
+      sessionIndex: 0,
+      family: "bike",
+      hrZones: zones,
+      ftp: 250,
+    });
+    expect(a.moving_s).toBeGreaterThanOrEqual(7200);
+    expect(a.moving_s).toBeLessThan(7300);
+    expect(a.power?.tss).toBeGreaterThanOrEqual(128);
+    expect(a.power?.tss).toBeLessThan(132);
+  });
+
+  it("adds up the session timers when the whole file is analysed", () => {
+    const a = analyzeActivity(pausedRide([3000, 4200]), {
+      sessionIndex: null,
+      family: "bike",
+      hrZones: zones,
+      ftp: 250,
+    });
+    expect(a.moving_s).toBe(7200);
+  });
+
+  it("leaves TSS untouched for an activity without pauses", () => {
+    const a = analyzeActivity(pausedRide([14_399]), {
+      sessionIndex: 0,
+      family: "bike",
+      hrZones: zones,
+      ftp: 250,
+    });
+    expect(a.power?.tss).toBe(256);
+  });
+});

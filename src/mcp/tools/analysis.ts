@@ -539,7 +539,7 @@ const v = (x: unknown, suffix = "") => (x === null || x === undefined ? "–" : 
 function analysisMarkdown(r: Awaited<ReturnType<typeof analyzeOne>>): string {
   const lines = [`# Analysis of activity ${r.activity_id}${r.sport ? ` (${r.sport})` : ""}`, ""];
   lines.push(
-    `Duration ${formatDuration(r.duration_s)}, ${r.samples} samples. ${r.zones_used ? `HR zones: ${r.zones_used}.` : "No HR zones available."}`,
+    `Duration ${formatDuration(r.duration_s)}${r.moving_s < r.duration_s * 0.95 ? ` (moving ${formatDuration(r.moving_s)}; TSS uses the moving time)` : ""}, ${r.samples} samples. ${r.zones_used ? `HR zones: ${r.zones_used}.` : "No HR zones available."}`,
   );
   if (r.hr_zones) {
     lines.push("", "## Time in heart rate zones", "", "| Zone | Range | Time | % |", "|---|---|---|---|");

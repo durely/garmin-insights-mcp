@@ -13,7 +13,10 @@ export interface HrZones {
 }
 
 export interface ActivityAnalysis {
+  /** Elapsed time from the first to the last sample, pauses included. */
   duration_s: number;
+  /** Time actually moving (the device timer, without pauses). TSS is based on this, not on duration_s. */
+  moving_s: number;
   samples: number;
   hr_zones: ZoneTime[] | null;
   power_zones: ZoneTime[] | null;
@@ -79,6 +82,20 @@ const POWER_ZONES: Array<[string, number, number]> = [
 /** Gaps between samples longer than this (pauses) count as this many seconds at most. */
 const MAX_SAMPLE_GAP_S = 5;
 
+/**
+ * Seconds the athlete was moving: the device timer of the analysed session(s), which does not run during pauses.
+ * Falls back to the summed sample gaps (a pause counts for at most MAX_SAMPLE_GAP_S) when the file has no timer.
+ * Training stress must use this: elapsed time includes coffee stops and, on a trainer, a paused ride.
+ */
+function movingSeconds(parsed: ParsedFit, sessionIndex: number | null, dt: readonly number[]): number {
+  const chosen = parsed.summary.sessions.filter((s) => sessionIndex === null || s.index === sessionIndex);
+  const timers = chosen.map((s) => s.timer_s);
+  if (chosen.length > 0 && timers.every((x): x is number => typeof x === "number" && x > 0)) {
+    return timers.reduce((a, b) => a + b, 0);
+  }
+  return dt.reduce((a, b) => a + b, 0);
+}
+
 export function analyzeActivity(
   parsed: ParsedFit,
   options: { sessionIndex: number | null; family: Family; hrZones: HrZones | null; ftp: number | null },
@@ -100,6 +117,7 @@ export function analyzeActivity(
   const distance = pick("distance");
   const dt = t.map((x, i) => (i + 1 < t.length ? Math.min((t[i + 1] as number) - x, MAX_SAMPLE_GAP_S) : 1));
   const duration = t.at(-1) ?? 0;
+  const moving = movingSeconds(parsed, options.sessionIndex, dt);
   const hasPower = power.some((p) => typeof p === "number" && p > 0);
 
   // Heart rate zones
@@ -133,7 +151,7 @@ export function analyzeActivity(
       variability_index: np && avg ? round(np / avg, 2) : null,
       ftp_w: ftp,
       intensity_factor: round(intensity, 2),
-      tss: np && ftp && intensity ? round(((duration * np * intensity) / (ftp * 3600)) * 100, 0) : null,
+      tss: np && ftp && intensity ? round(((moving * np * intensity) / (ftp * 3600)) * 100, 0) : null,
     };
     if (ftp) {
       powerZones = zoneTimes(
@@ -148,6 +166,7 @@ export function analyzeActivity(
 
   return {
     duration_s: round(duration, 0) ?? 0,
+    moving_s: round(moving, 0) ?? 0,
     samples: t.length,
     hr_zones: hrZones,
     power_zones: powerZones,
